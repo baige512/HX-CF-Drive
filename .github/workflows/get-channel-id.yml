@@ -1,20 +1,28 @@
-name: GetChannelId
+name: SpeedTest
 on:
   workflow_dispatch:
 jobs:
-  get:
+  test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: getUpdates
+      - name: upload-download
         env:
-          BOT_TOKENS: ${{ secrets.BOT_TOKENS }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
         run: |
-          token=$(echo "$BOT_TOKENS" | tr ',' '\n' | head -1 | xargs)
-          curl -s "https://api.telegram.org/bot${token}/getWebhookInfo" | jq -c '.result | {url,pending_update_count}'
-          curl -s "https://api.telegram.org/bot${token}/deleteWebhook" | jq -c .
-          for i in $(seq 1 36); do
-            out=$(curl -s "https://api.telegram.org/bot${token}/getUpdates?timeout=5&allowed_updates=%5B%22channel_post%22%2C%22my_chat_member%22%2C%22message%22%5D")
-            echo "$out" | jq -c '[.result[] | (.channel_post // .message // .my_chat_member // empty) | .chat | {id,title,type}] | unique'
-            if [ "$(echo "$out" | jq '.result | length')" != "0" ]; then break; fi
-          done
+          set -e
+          base=https://hx-cf-drive.1181299769.workers.dev
+          head -c 5242880 /dev/urandom > test.bin
+          sha256sum test.bin
+          name=speedtest-$(date +%s).bin
+          echo "file=$name"
+          curl -sS -w '\nUPLOAD http=%{http_code} time=%{time_total}s speed=%{speed_upload}B/s size=%{size_upload}\n' -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/octet-stream' --data-binary @test.bin "$base/api/v1/upload?path=/&name=$name" -o up.json
+          cat up.json; echo
+          id=$(jq -r '.id // .file.id // .data.id // empty' up.json)
+          echo "id=$id"
+          curl -sS -w '\nDOWNLOAD http=%{http_code} time=%{time_total}s speed=%{speed_download}B/s size=%{size_download}\n' -H "Authorization: Bearer $ADMIN_TOKEN" "$base/api/v1/files/$id/content" -o down.bin
+          sha256sum down.bin
+          cmp test.bin down.bin && echo CMP_OK
+          curl -sS -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d "{\"id\":\"$id\",\"ttl\":3600}" "$base/api/v1/fs/link" | tee link.json; echo
+          url=$(jq -r '.url // .link // .data.url // empty' link.json)
+          if [ -n "$url" ]; then case "$url" in http*) ;; *) url="$base$url";; esac; echo "LINK=$url"; curl -sS -w '\nLINK_DOWNLOAD http=%{http_code} time=%{time_total}s speed=%{speed_download}B/s size=%{size_download}\n' "$url" -o link.bin; cmp test.bin link.bin && echo LINK_CMP_OK; fi
