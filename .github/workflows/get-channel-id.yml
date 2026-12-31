@@ -4,10 +4,17 @@ on:
 jobs:
   get:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: getUpdates
         env:
           BOT_TOKENS: ${{ secrets.BOT_TOKENS }}
         run: |
           token=$(echo "$BOT_TOKENS" | tr ',' '\n' | head -1 | xargs)
-          curl -s "https://api.telegram.org/bot${token}/getUpdates" | jq -c '[.result[] | (.channel_post // .message // .my_chat_member // .chat_member // empty) | .chat | {id,title,type}] | unique'
+          curl -s "https://api.telegram.org/bot${token}/getWebhookInfo" | jq -c '.result | {url,pending_update_count}'
+          curl -s "https://api.telegram.org/bot${token}/deleteWebhook" | jq -c .
+          for i in $(seq 1 36); do
+            out=$(curl -s "https://api.telegram.org/bot${token}/getUpdates?timeout=5&allowed_updates=%5B%22channel_post%22%2C%22my_chat_member%22%2C%22message%22%5D")
+            echo "$out" | jq -c '[.result[] | (.channel_post // .message // .my_chat_member // empty) | .chat | {id,title,type}] | unique'
+            if [ "$(echo "$out" | jq '.result | length')" != "0" ]; then break; fi
+          done
