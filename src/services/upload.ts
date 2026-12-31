@@ -66,6 +66,13 @@ export function chunkCountOf(size: number, chunkSize: number): number {
   return Math.max(1, Math.ceil(size / chunkSize));
 }
 
+
+/** 频道里显示的文件名: 单片整包用原名, 多片用原名+序号; 引号会破坏 multipart 头, 换成下划线 */
+export function chunkFilename(name: string, idx: number, count: number): string {
+  const safe = name.replace(/"/g, '_');
+  return count === 1 ? safe : `${safe}.${String(idx).padStart(5, '0')}.bin`;
+}
+
 export function expectedChunkSize(size: number, chunkSize: number, idx: number): number {
   const n = chunkCountOf(size, chunkSize);
   return idx < n - 1 ? chunkSize : size - chunkSize * (n - 1);
@@ -212,7 +219,7 @@ async function sendChunk(env: Env, t: Ticket, idx: number, body: ChunkBody, len:
   const bot = pickBot(bots, `${t.id}:${idx}`);
   const chat = chunkChannel(await activeChannels(env), t.c, idx);
   try {
-    const r = await sendChunkStream(bot, chat, body, want, `${t.id}.${String(idx).padStart(5, '0')}.bin`);
+    const r = await sendChunkStream(bot, chat, body, want, chunkFilename(t.n, idx, count));
     return { id: t.id, i: idx, c: chat, m: r.messageId, b: bot.id, f: r.fileId, s: want };
   } catch (e) {
     return failSend(env, bots, bot, e);
@@ -546,7 +553,7 @@ export async function uploadFormPass(
   const chat = chunkChannel(await activeChannels(env), t.c, 0);
   let r: Awaited<ReturnType<typeof sendChunkStream>>;
   try {
-    r = await sendChunkStream(bot, chat, stream, restLen, `${t.id}.00000.bin`, { boundary, lead });
+    r = await sendChunkStream(bot, chat, stream, restLen, chunkFilename(name, 0, 1), { boundary, lead });
   } catch (e) {
     return failSend(env, bots, bot, e);
   }
